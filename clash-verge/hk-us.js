@@ -1,16 +1,17 @@
 // ==============================================================================
 // Clash Verge 订阅扩展脚本 - 港美纯区 极简双轨智能分流版
 //
-// 运行前提（非 TUN 纯系统代理 + Windows 用户环境变量协同）：
-// - HTTP_PROXY  = http://127.0.0.1:7897
-// - HTTPS_PROXY = http://127.0.0.1:7897
-// - NO_PROXY    = localhost,127.0.0.1,::1,192.168.*,10.*,*.local
-// 让 Antigravity、Emby、MoviePilot 等主动读取代理，qBittorrent 等 P2P 走物理网卡直连。
+// 运行前提（非 TUN 纯系统代理，qBittorrent 等 P2P 走物理网卡直连）：
+// - Clash Verge 设置：开启「系统代理」，关闭「TUN 模式」与「Clash 设置 → IPv6」
+// - 环境变量（可选，供不读系统代理的 CLI / 后台进程走代理）：
+//   HTTP_PROXY  = http://127.0.0.1:7897
+//   HTTPS_PROXY = http://127.0.0.1:7897
+//   NO_PROXY    = localhost,127.0.0.1,::1,192.168.*,10.*,172.16.*,*.local
 //
 // 核心覆写结构（与 main() 中 1~5 节一一对应）：
 // 1. 节点过滤：剔除垃圾节点、高倍率（>2）与无 TLS 明文 vmess，按地区拆分节点池
 // 2. 策略组：🚀 极速优选（纯香港） / 🤖 模型优选（纯美国 AI 专用） / 🔰 节点选择 / 🛑 广告拦截
-// 3. 去广告规则集：秋风去广告规则（awa-ads，经代理每日自动更新）
+// 3. 去广告规则集：秋风去广告规则（awa-ads，低误杀，经代理每日自动更新）
 // 4. 四层分流规则：绝对直连 → AI 词库/去广/国内直连/AI 进程 → YouTube/Google → 海外词库/GEOIP,CN/MATCH
 // 5. 纯净分流 DNS：redir-host；国内与机场节点走阿里/腾讯 DoH，其余经代理走 1.1.1.1 / 8.8.8.8 DoH
 // ==============================================================================
@@ -35,14 +36,14 @@ const AD_GROUP = "🛑 广告拦截";
 const HK_RE = /(香港|🇭🇰|hong\s*kong|(?:^|[^a-z])hk(?:[^a-z]|$))/i;
 const US_RE = /(美国|美國|🇺🇸|united\s*states|america|(?:^|[^a-z])usa?(?:[^a-z]|$))/i;
 
-// 过滤机场通知/流量信息等非代理节点
+// 过滤机场通知/流量信息与低质/校园网节点
 const GARBAGE_RE = /(不限|无限|不保证|unlimited|免费|试用|官网|网址|域名|剩余|流量|到期|过期|重置|群组|通知|公告|维护|邀请|套餐|返利|校园|节点状态)/i;
 
 // ==================== 二、工具函数 ====================
 
 // 低倍率校验（≤2 倍率，兼容 倍 / 倍率 / x / ×；未标注默认按 1 倍放行）
 function isLowRate(name) {
-  const m = name.match(/(\d+(?:\.\d+)?)\s*(?:倍率?|×|x)(?:[^a-z0-9]|$)/i);
+  const m = name.match(/(\d+(?:\.\d+)?)\s*(?:倍率?|×|x(?=[^a-z0-9]|$))/i);
   return !m || parseFloat(m[1]) <= 2;
 }
 
@@ -132,9 +133,8 @@ function main(config, profileName) {
     // · 海外主流 AI 词库（OpenAI / Claude / Gemini / Grok / Perplexity / Cursor / Copilot 等）
     `GEOSITE,category-ai-!cn,${US_GROUP}`,
 
-    // · 广告拦截（置于国内直连前生效，置于第 1 层与 AI 词库后防误杀）
+    // · 广告拦截（置于国内直连前生效；仅用低误杀秋风规则防误伤 AI）
     `RULE-SET,awa-ads,${AD_GROUP}`,              // 秋风去广告规则
-    `GEOSITE,category-ads-all,${AD_GROUP}`,      // 本地综合广告词库
 
     // · 国内域名直连（置于 AI 进程前，确保 IDE 拉取国内镜像源不绕路）
     "GEOSITE,cn,DIRECT",                         // 中国大陆主流域名
@@ -159,7 +159,7 @@ function main(config, profileName) {
     `GEOSITE,google,${US_GROUP}`,                // 其余 Google 全家桶走「🤖 模型优选」
 
     // [第 4 层] 兜底分流：主流海外直走远程解析 → 国内冷门 IP 直连 → 其余海外兜底
-    `GEOSITE,geolocation-!cn,${MAIN_GROUP}`,     // 常见海外站点免本地 DoH 查询直接代理
+    `GEOSITE,geolocation-!cn,${MAIN_GROUP}`,     // 常见海外站点免 DoH 查询直接代理
     "GEOIP,CN,DIRECT",                           // 经纯净 DoH 判定为国内 IP 的冷门小站直连
     `MATCH,${MAIN_GROUP}`                        // 其余海外流量走「🔰 节点选择」
   ];

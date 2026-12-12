@@ -31,14 +31,14 @@ const MAIN_GROUP = "🔰 节点选择";
 const HK_RE = /(香港|🇭🇰|hong\s*kong|(?:^|[^a-z])hk(?:[^a-z]|$))/i;
 const US_RE = /(美国|美國|🇺🇸|united\s*states|america|(?:^|[^a-z])usa?(?:[^a-z]|$))/i;
 
-// 过滤机场通知/流量信息等非代理节点
+// 过滤机场通知/流量信息与低质/校园网节点
 const GARBAGE_RE = /(不限|无限|不保证|unlimited|免费|试用|官网|网址|域名|剩余|流量|到期|过期|重置|群组|通知|公告|维护|邀请|套餐|返利|校园|节点状态)/i;
 
 // ==================== 二、工具函数 ====================
 
 // 低倍率校验（≤2 倍率，兼容 倍 / 倍率 / x / ×；未标注默认按 1 倍放行）
 function isLowRate(name) {
-  const m = name.match(/(\d+(?:\.\d+)?)\s*(?:倍率?|×|x)(?:[^a-z0-9]|$)/i);
+  const m = name.match(/(\d+(?:\.\d+)?)\s*(?:倍率?|×|x(?=[^a-z0-9]|$))/i);
   return !m || parseFloat(m[1]) <= 2;
 }
 
@@ -147,11 +147,7 @@ function main(config, profileName) {
     "time.*.com",
     "ntp.*.com",
     "+.push.apple.com",
-    "+.icloud-content.com",
-    "+.m-team.cc",
-    "+.hdsky.me",
-    "+.audiences.me",
-    "+.cinefiles.info"
+    "+.icloud-content.com"
   ];
 
   const dnsConfig = {
