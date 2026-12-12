@@ -3,13 +3,14 @@
 //
 // 低功耗与防 OOM 基础（iOS TUN 模式 · 24h 后台省电 + 防 50MB 内存上限）：
 // - memconservative 词库加载、关闭 IPv6 双栈探测、关闭无用的进程匹配
-// - HTTP 204 免 TLS 测速、无流量 lazy 休眠、清空未使用的 rule-providers
+// - HTTP 204 免 TLS 测速、无流量 lazy 休眠、仅保留轻量秋风去广告规则（~26KB）
 //
-// 核心覆写结构（与 main() 中 1~4 节一一对应）：
+// 核心覆写结构（与 main() 中 1~5 节一一对应）：
 // 1. 节点过滤：剔除垃圾节点、高倍率（>2）与无 TLS 明文 vmess，按地区拆分节点池
-// 2. 策略组：🚀 极速优选（纯香港） / 🤖 模型优选（纯美国 AI 专用） / 🔰 节点选择
-// 3. 四层分流规则：绝对直连 → 海外 AI 词库 → YouTube/Google → 国内直连/GEOIP,CN/MATCH
-// 4. 纯净分流 DNS：fake-ip；国内/机场/系统检测/Apple 直连走阿里/腾讯 DoH，其余经代理走 1.1.1.1 / 8.8.8.8 DoH
+// 2. 策略组：🚀 极速优选（纯香港） / 🤖 模型优选（纯美国 AI 专用） / 🔰 节点选择 / 🛑 广告拦截
+// 3. 去广告规则集：秋风去广告规则（awa-ads，低误杀低内存，经代理每日自动更新）
+// 4. 四层分流规则：绝对直连 → AI 词库/去广 → YouTube/Google → 国内直连/GEOIP,CN/MATCH
+// 5. 纯净分流 DNS：fake-ip；国内/机场/系统检测/Apple 直连走阿里/腾讯 DoH，其余经代理走 1.1.1.1 / 8.8.8.8 DoH
 // ==============================================================================
 
 // ==================== 一、基础配置 ====================
@@ -26,6 +27,7 @@ const AI_TOLERANCE = 150;                               // 模型优选防抖容
 const HK_GROUP = "🚀 极速优选";
 const US_GROUP = "🤖 模型优选";
 const MAIN_GROUP = "🔰 节点选择";
+const AD_GROUP = "🛑 广告拦截";
 
 // 地区匹配正则（港美纯区）
 const HK_RE = /(香港|🇭🇰|hong\s*kong|(?:^|[^a-z])hk(?:[^a-z]|$))/i;
@@ -82,19 +84,36 @@ function main(config, profileName) {
   const usNodes = allNames.filter(n => US_RE.test(n) && !HK_RE.test(n));
 
   // ---------- 2. 策略组 ----------
-  // 极简 3 分组，并清空未使用的机场 rule-providers 节省内存
   config["proxy-groups"] = [
     createUrlTest(HK_GROUP, hkNodes, FAST_INTERVAL, FAST_TOLERANCE),
     createUrlTest(US_GROUP, usNodes, AI_INTERVAL, AI_TOLERANCE),
     {
       name: MAIN_GROUP,
       type: "select",
-      proxies: [HK_GROUP, US_GROUP, ...allNames]   // 保留单节点应急手选；不放 DIRECT 防破坏 DoH 代理出口
+      proxies: [HK_GROUP, US_GROUP, ...allNames]   // 保留单节点应急手选；不放 DIRECT 防破坏 DoH 与规则集代理出口
+    },
+    {
+      name: AD_GROUP,
+      type: "select",
+      proxies: ["REJECT", "DIRECT"]
     }
   ];
-  delete config["rule-providers"];
 
-  // ---------- 3. 四层分流规则 ----------
+  // ---------- 3. 去广告规则集 ----------
+  // 覆写清空机场冗余规则集，仅保留轻量秋风去广告规则（~26KB，低误杀低内存）
+  config["rule-providers"] = {
+    "awa-ads": {
+      type: "http",
+      behavior: "domain",
+      format: "yaml",
+      url: "https://fastly.jsdelivr.net/gh/TG-Twilight/AWAvenue-Ads-Rule@main/Filters/AWAvenue-Ads-Rule-Clash.yaml",
+      path: "./ruleset/AWAvenue-Ads-Rule-Clash.yaml",
+      proxy: MAIN_GROUP,
+      interval: 86400
+    }
+  };
+
+  // ---------- 4. 四层分流规则 ----------
   config.rules = [
     // [第 1 层] 绝对直连：局域网 / Apple 推送与大文件 CDN / PT 站
     // · 局域网域名与私有 IP
@@ -116,8 +135,9 @@ function main(config, profileName) {
     "DOMAIN-SUFFIX,audiences.me,DIRECT",         // 观众 (Audiences)
     "DOMAIN-SUFFIX,cinefiles.info,DIRECT",       // 观众备用 Tracker
 
-    // [第 2 层] 模型通道：海外主流 AI 词库死锁「🤖 模型优选」
+    // [第 2 层] 模型与去广：海外 AI 词库 → 轻量秋风去广告
     `GEOSITE,category-ai-!cn,${US_GROUP}`,       // OpenAI / Claude / Gemini / Grok / Perplexity 等
+    `RULE-SET,awa-ads,${AD_GROUP}`,              // 秋风去广告规则（置于第 1 层与 AI 词库后防误杀）
 
     // [第 3 层] 影音与谷歌：YouTube 置顶于 google 前，避免被截胡进模型优选
     // 如遇 YouTube 视频频繁转圈，可取消下一行注释禁用 YouTube QUIC
@@ -133,7 +153,7 @@ function main(config, profileName) {
     `MATCH,${MAIN_GROUP}`                        // 其余海外流量走「🔰 节点选择」
   ];
 
-  // ---------- 4. 纯净分流 DNS ----------
+  // ---------- 5. 纯净分流 DNS ----------
   // iOS TUN 专用配置（保留客户端必需的 fake-ip / listen / fake-ip-range / fake-ip-filter-mode）
   const existingDns = config.dns || {};
   const cnDoh = [

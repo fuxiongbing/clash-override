@@ -24,9 +24,9 @@ clash-override/
 | --- | --- | --- | --- |
 | `clash-verge/mixed.js` | Clash Verge (Windows) | 多区机场 | `🚀 极速优选`（港台日新韩） / `🤖 模型优选`（台日新韩美，不含港） / `🔰 节点选择` / `🛑 广告拦截` |
 | `clash-verge/hk-us.js` | Clash Verge (Windows) | 港美机场 | `🚀 极速优选`（纯香港） / `🤖 模型优选`（纯美国 AI） / `🔰 节点选择` / `🛑 广告拦截` |
-| `clash-ios/mixed.js` | Clash IOS | 多区机场 | 低功耗精简 3 分组（港台日新韩 / 非港 AI），防 50MB OOM |
-| `clash-ios/hk-us.js` | Clash IOS | 港美机场 | 低功耗精简 3 分组（纯香港 / 纯美国 AI），防 50MB OOM |
-| `shadowrocket/hk-us.conf` | Shadowrocket (iOS) | 港美机场 | 极简双轨低功耗分流配置 |
+| `clash-ios/mixed.js` | Clash IOS | 多区机场 | 低功耗精简 4 分组（港台日新韩 / 非港 AI / 去广告），防 50MB OOM |
+| `clash-ios/hk-us.js` | Clash IOS | 港美机场 | 低功耗精简 4 分组（纯香港 / 纯美国 AI / 去广告），防 50MB OOM |
+| `shadowrocket/hk-us.conf` | Shadowrocket (iOS) | 港美机场 | 极简双轨低功耗分流配置（含轻量秋风去广告） |
 
 ## 核心设计
 
@@ -34,7 +34,7 @@ clash-override/
 - **纯净分流 DNS**：机场节点域名与国内/系统直连域名走阿里与腾讯 IP-DoH（防启动死锁、保国内最优 CDN），其余经代理走 `1.1.1.1` / `8.8.8.8` DoH（防 DNS 污染）。
 - **多端差异化调优**：
   - **PC（非 TUN 系统代理）**：`redir-host` 模式、进程级 AI 防串区与下载器直连、仅保留低误杀的秋风去广告（`awa-ads`，避免误伤 AI 灰度开关）、`GEOSITE,geolocation-!cn` 免 DoH 预解析提速。
-  - **iOS（TUN 后台省电）**：`fake-ip` 模式、`memconservative` 词库加载、关闭 IPv6 与进程匹配、HTTP 204 免 TLS `lazy` 测速、系统与 Apple 推送/CDN 直连防断网。
+  - **iOS（TUN 后台省电）**：`fake-ip` 模式、`memconservative` 词库加载、关闭 IPv6 与进程匹配、HTTP 204 免 TLS `lazy` 测速、仅保留轻量秋风去广告（`awa-ads`，约 26KB）、系统与 Apple 推送/CDN 直连防断网。
 - **节点自动净化**：自动剔除流量/到期提示节点、`>2` 倍率节点与无 TLS 明文 `vmess` 节点。
 
 ## 测速参数对照
